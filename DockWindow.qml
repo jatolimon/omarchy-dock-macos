@@ -121,6 +121,20 @@ PanelWindow {
   readonly property bool menuOpen: menuItem !== null || settingsMenu
   readonly property bool tucked: autohide && !(revealed || menuOpen || dragging || movingDock || holdOpen || insertIndex >= 0)
   readonly property bool contentShown: shown && !tucked
+  // A dock that is always out keeps its strip of the screen to itself, as on
+  // a Mac: tiled and maximized windows end where its shelf begins rather than
+  // running under the icons. A dock that hides reserves nothing.
+  readonly property bool reserving: shown && !!dock && dock.visibility === "always" && !autohide
+  readonly property int reservedZone: reserving ? gap + slotSize - (iconInset - shelfPad) : 0
+  // Hyprland's count of the reserved space, which origin() reads, changes
+  // with the strip.
+  onReservedZoneChanged: reservedSettle.restart()
+
+  Timer {
+    id: reservedSettle
+    interval: 200
+    onTriggered: Hyprland.refreshMonitors()
+  }
 
   readonly property int gap: Style.spacing.xs
   readonly property int iconSize: Math.round(48 * Style.fontScale)
@@ -274,6 +288,12 @@ PanelWindow {
   function origin() {
     var reserved = monitor && monitor.lastIpcObject && monitor.lastIpcObject.reserved ? monitor.lastIpcObject.reserved : [0, 0, 0, 0]
     var left = reserved[0] || 0, top = reserved[1] || 0, right = reserved[2] || 0, bottom = reserved[3] || 0
+    // The dock's own strip is part of that count, and the dock stands in it.
+    var own = window.reservedZone
+    if (window.position === "left") left = Math.max(0, left - own)
+    else if (window.position === "right") right = Math.max(0, right - own)
+    else if (window.position === "top") top = Math.max(0, top - own)
+    else bottom = Math.max(0, bottom - own)
     var x = window.position === "right" ? screen.width - right - window.width : left
     var y = window.position === "bottom" ? screen.height - bottom - window.height : top
     return Qt.point(x, y)
@@ -425,10 +445,10 @@ PanelWindow {
   WlrLayershell.namespace: "omarchy-dock"
   WlrLayershell.layer: WlrLayer.Top
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-  // Kept clear of the bar's reserved edge, without reserving one of its own:
-  // floating windows go where they are put.
+  // Kept clear of the bar's reserved edge. It reserves one of its own only
+  // while it is set to stay out always.
   exclusionMode: ExclusionMode.Normal
-  exclusiveZone: 0
+  exclusiveZone: window.reservedZone
 
   anchors {
     top: window.position !== "bottom"

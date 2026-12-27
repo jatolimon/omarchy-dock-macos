@@ -6,6 +6,8 @@ Un clon del dock nativo de Omarchy (`omarchy.dock`) con otro aspecto:
 - Bandeja redondeada con borde y un punto bajo las apps abiertas.
 - Iconos fijos, que no cambian con el tema.
 - Se esconde solo mientras una ventana lo pisa.
+- En «siempre visible» reserva su franja: las ventanas en mosaico y
+  maximizadas terminan encima del dock en vez de meterse debajo.
 
 Probado con Omarchy 4.6.3. Depende de piezas internas del shell, así que otra
 versión puede romperlo.
