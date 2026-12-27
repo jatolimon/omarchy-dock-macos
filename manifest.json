@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "pablo.dock",
+  "name": "Dock estilo macOS",
+  "version": "1.0.0",
+  "author": "Omarchy",
+  "description": "Clon del dock de Omarchy con ampliación, iconos fijos y bandeja al estilo macOS",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Dock.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.dock"
+  }
+}

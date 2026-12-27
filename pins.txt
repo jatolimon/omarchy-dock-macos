@@ -1,0 +1,14 @@
+# Apps ancladas al dock, una por línea y en orden, por su id de escritorio.
+# Una app que no esté instalada en un equipo simplemente no aparece.
+omarchy-browser
+com.anthropic.Claude
+org.mozilla.Thunderbird
+omarchy-terminal
+folio
+omacalc
+omawrite
+cliamp
+Game Vibes
+Discord
+BambuStudio
+omarchy-agent

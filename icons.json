@@ -1,0 +1,12 @@
+{
+  "omarchy-browser": "system:hicolor/128x128/apps/firefox.png",
+  "firefox": "system:hicolor/128x128/apps/firefox.png",
+  "org.mozilla.Thunderbird": "system:hicolor/256x256/apps/org.mozilla.Thunderbird.png",
+  "omarchy-terminal": "terminal.svg",
+  "foot": "terminal.svg",
+  "folio": "files.svg",
+  "omacalc": "calculator.svg",
+  "omawrite": "editor.svg",
+  "cliamp": "music.svg",
+  "Game Vibes": "games.svg"
+}
