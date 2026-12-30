@@ -196,11 +196,19 @@ PanelWindow {
   readonly property real pulseOpacity: 0.7
   // Room inward of the dock for its menus: the tallest, the apps button's,
   // has five rows.
-  readonly property int popupRoom: Style.spacing.popupRowHeight * 5 + Style.spacing.sm * 2 + Style.normalBorderWidth * 2 + gap * 2
+  readonly property int popupRoom: Math.max(Style.spacing.popupRowHeight * 5, vertical ? 0 : pickCellHeight + Style.spacing.popupRowHeight * 2)
+    + Style.spacing.sm * 2 + Style.normalBorderWidth * 2 + gap * 2
+  // The icon picker an app's menu opens: a grid of alternatives, each a
+  // picture over the name of the pack it comes from. A vertical dock has the
+  // room for it downward rather than across.
+  readonly property int pickThumb: Style.space(44)
+  readonly property int pickCell: pickThumb + Style.spacing.sm * 2
+  readonly property int pickCellHeight: pickCell + Style.font.caption + Style.spacing.xs
+  readonly property int pickColumns: vertical ? 2 : 6
   // A submenu opens beside the menu, which a vertical dock needs the width for.
   // It is as wide as the widest choice any of the submenus holds, so none is
   // clipped by the window, and the window does not resize as one opens.
-  readonly property int submenuRoom: Math.max(Style.space(140), Math.ceil(submenu.widestOf(false))) + Style.spacing.sm * 2 + Style.normalBorderWidth * 2 + gap
+  readonly property int submenuRoom: Math.max(Style.space(160), pickColumns * pickCell, Math.ceil(submenu.widestOf(false))) + Style.spacing.sm * 2 + Style.normalBorderWidth * 2 + gap
   // Icons pop away from the screen edge.
   readonly property int popOrigin: position === "top" ? Item.Top
     : position === "left" ? Item.Left
@@ -356,6 +364,7 @@ PanelWindow {
 
   function openMenu(item, slot) {
     window.settingsMenu = false
+    window.openSubmenu = ""
     window.menuItem = item
     window.menuSlot = slot
   }
@@ -467,6 +476,7 @@ PanelWindow {
     Region { item: window.contentShown ? magReach : null }
     Region { item: menu.visible ? menu : null }
     Region { item: submenu.visible ? submenu : null }
+    Region { item: iconPicker.visible ? iconPicker : null }
   }
 
   onAutohideChanged: window.revealed = false
@@ -1153,6 +1163,20 @@ PanelWindow {
         }
       }
 
+      // Opened by a click only: it asks the icon packs over the network.
+      PopupMenuRow {
+        id: iconRow
+        visible: !!menu.item
+        text: strings.t("icon.change")
+        submenu: true
+        submenuBefore: iconPicker.x < menu.x
+        highlighted: window.openSubmenu === "icon"
+        onTriggered: {
+          window.openSubmenu = "icon"
+          window.dock.findIcons(menu.item)
+        }
+      }
+
       PopupMenuRow {
         visible: menu.running
         text: Commons.I18n.t("dock.quit")
@@ -1265,6 +1289,135 @@ PanelWindow {
             Util.execDetached("omarchy-dock background " + modelData[0])
             window.closeMenu()
           }
+        }
+      }
+    }
+  }
+
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  // The alternatives to an app's icon, beside its menu: pictures to pick
+  // from, then an image of the user's own, then the way back.
+  BorderSurface {
+    id: iconPicker
+
+    readonly property string key: window.menuItem ? String(window.menuItem.key) : ""
+    readonly property bool current: !!window.dock && !!key && window.dock.iconSearchKey === key
+    readonly property bool busy: current && window.dock.iconSearchBusy
+    readonly property var results: current ? window.dock.iconSearchResults : []
+
+    visible: menu.visible && !!window.menuItem && window.openSubmenu === "icon"
+    width: Math.max(Style.space(160), pickerGrid.visible ? pickerGrid.implicitWidth : 0, Math.ceil(pickerStatus.implicitWidth) + Style.spacing.controlPaddingX * 2,
+      Math.ceil(importRow.contentWidth), Math.ceil(resetRow.contentWidth)) + padding * 2
+    height: pickerColumn.implicitHeight + padding * 2
+    x: window.submenuX(iconPicker)
+    y: window.submenuY(iconRow, iconPicker)
+    radius: Style.cornerRadius
+    color: Commons.Color.popups.background
+    borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
+    padding: Style.spacing.sm
+
+    Column {
+      id: pickerColumn
+      x: iconPicker.contentLeftInset
+      y: iconPicker.contentTopInset
+      width: iconPicker.width - iconPicker.contentLeftInset - iconPicker.contentRightInset
+
+      Grid {
+        id: pickerGrid
+        visible: iconPicker.results.length > 0
+        columns: window.pickColumns
+
+        Repeater {
+          model: iconPicker.results
+
+          delegate: Rectangle {
+            id: pick
+
+            required property var modelData
+
+            width: window.pickCell
+            height: window.pickCellHeight
+            radius: Style.cornerRadius
+            color: pickMouse.containsMouse ? Style.hoverFill : "transparent"
+
+            Image {
+              x: Style.spacing.sm
+              y: Style.spacing.sm
+              width: window.pickThumb
+              height: window.pickThumb
+              source: "file://" + pick.modelData.file
+              sourceSize: Qt.size(window.pickThumb * 2, window.pickThumb * 2)
+              fillMode: Image.PreserveAspectFit
+              asynchronous: true
+              smooth: true
+              mipmap: true
+            }
+
+            Text {
+              anchors.horizontalCenter: parent.horizontalCenter
+              y: Style.spacing.sm + window.pickThumb + Style.spacing.xs
+              width: parent.width
+              horizontalAlignment: Text.AlignHCenter
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: pick.modelData.source
+              color: Commons.Color.popups.text
+              opacity: 0.7
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+
+            MouseArea {
+              id: pickMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: {
+                window.dock.chooseIcon(iconPicker.key, pick.modelData.file)
+                window.closeMenu()
+              }
+            }
+          }
+        }
+      }
+
+      Item {
+        visible: !pickerGrid.visible
+        width: parent.width
+        height: visible ? Style.spacing.popupRowHeight : 0
+
+        Text {
+          id: pickerStatus
+          anchors.verticalCenter: parent.verticalCenter
+          x: Style.spacing.controlPaddingX
+          textFormat: Text.PlainText
+          text: iconPicker.busy ? strings.t("icon.searching") : strings.t("icon.none")
+          color: Commons.Color.popups.text
+          opacity: 0.7
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+        }
+      }
+
+      PopupMenuRow {
+        id: importRow
+        text: strings.t("icon.import")
+        onTriggered: {
+          // The chooser takes the focus, and the menu with it.
+          var key = iconPicker.key
+          window.closeMenu()
+          window.dock.importIcon(key)
+        }
+      }
+
+      PopupMenuRow {
+        id: resetRow
+        visible: !!window.dock && !!iconPicker.key && window.dock.hasUserIcon(iconPicker.key)
+        text: strings.t("icon.reset")
+        onTriggered: {
+          window.dock.resetIcon(iconPicker.key)
+          window.closeMenu()
         }
       }
     }

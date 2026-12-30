@@ -274,7 +274,178 @@ Item {
     onFileChanged: reload()
   }
 
+  // Icons the user picked from an app's menu on the dock. They are this
+  // machine's, kept with their list outside the plugin folder so that updating
+  // the plugin never meets a change of the user's, and they come before the
+  // fixed ones. dock-icon.sh, beside this file, finds, imports and records
+  // them; whatever it brings is a PNG it drew itself.
+  readonly property string userIconDir: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/pablo-dock"
+  readonly property string iconCacheDir: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/pablo-dock/"
+  readonly property string iconHelper: root.pluginDir + "/dock-icon.sh"
+  property var userIcons: ({})
+
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  function readUserIcons(text) {
+    var icons = ({})
+    try {
+      var parsed = JSON.parse(String(text || ""))
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return icons
+      for (var key in parsed) {
+        var file = String(parsed[key] || "")
+        if (/^[A-Za-z0-9][A-Za-z0-9._-]*\.png$/.test(file)) icons[key] = file
+      }
+    } catch (e) {
+    }
+    return icons
+  }
+
+  FileView {
+    id: userIconsView
+    path: root.userIconDir + "/icons.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.userIcons = root.readUserIcons(text())
+    onLoadFailed: root.userIcons = ({})
+    onFileChanged: reload()
+  }
+
+  function hasUserIcon(key) {
+    return !!root.userIcons[String(key)]
+  }
+
+  // The alternatives found for one app at a time: the one whose menu asked
+  // last. A search under way is left to end before the next starts.
+  property string iconSearchKey: ""
+  property var iconSearchNames: []
+  property bool iconSearchBusy: false
+  property var iconSearchResults: []
+
+  // What the packs may call the app's icon: the name behind its fixed icon
+  // when that is one of the system's, then the name its desktop entry gives.
+  function iconNamesFor(item) {
+    var names = []
+    var fixed = item ? String(root.fixedIcons[String(item.key)] || "") : ""
+    if (fixed.indexOf("system:") === 0) names.push(fixed.replace(/^.*\//, "").replace(/\.(svg|png)$/, ""))
+    var entry = entryFor(item)
+    var candidates = DockModel.iconCandidates(entry ? entry.icon : "", item ? item.key : "")
+    for (var i = 0; i < candidates.length; i++) {
+      var name = String(candidates[i])
+      // An entry may give its icon as a file, which no pack knows by name.
+      if (name.indexOf("/") < 0 && names.indexOf(name) < 0) names.push(name)
+    }
+    return names
+  }
+
+  function findIcons(item) {
+    if (!item) return
+    var key = String(item.key)
+    if (root.iconSearchKey === key && (root.iconSearchBusy || root.iconSearchResults.length > 0)) return
+    root.iconSearchKey = key
+    root.iconSearchNames = root.iconNamesFor(item)
+    root.iconSearchResults = []
+    root.iconSearchBusy = true
+    if (!iconFindProc.running) root.startIconSearch()
+  }
+
+  function startIconSearch() {
+    iconFindProc.key = root.iconSearchKey
+    iconFindProc.command = ["bash", root.iconHelper, "find", root.iconSearchKey].concat(root.iconSearchNames)
+    iconFindProc.running = true
+  }
+
+  // Only what the helper is known to write is shown: its own PNGs, under its
+  // cache, each with the short name of the pack it came from.
+  function readIconResults(text) {
+    var results = []
+    try {
+      var parsed = JSON.parse(String(text || ""))
+      if (!Array.isArray(parsed)) return results
+      for (var i = 0; i < parsed.length && results.length < 6; i++) {
+        var file = String(parsed[i] && parsed[i].file || "")
+        var source = String(parsed[i] && parsed[i].source || "")
+        if (file.indexOf(root.iconCacheDir) !== 0) continue
+        if (!/^[0-9a-f]{16}\/[0-9]-[A-Za-z]{1,20}\.png$/.test(file.slice(root.iconCacheDir.length))) continue
+        if (!/^[A-Za-z]{1,20}$/.test(source)) continue
+        results.push({ file: file, source: source })
+      }
+    } catch (e) {
+    }
+    return results
+  }
+
+  Process {
+    id: iconFindProc
+    property string key: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (iconFindProc.key !== root.iconSearchKey) return
+        root.iconSearchResults = root.readIconResults(text)
+        root.iconSearchBusy = false
+      }
+    }
+    // Deferred: the process still reports running while it signals exit.
+    onExited: Qt.callLater(root.iconSearchEnded)
+  }
+
+  function iconSearchEnded() {
+    if (iconFindProc.key === root.iconSearchKey) root.iconSearchBusy = false
+    else root.startIconSearch()
+  }
+
+  // Choosing and going back are quick and run one after another; importing
+  // waits on the file chooser for as long as the user keeps it open.
+  property var iconActions: []
+
+  function runIconAction(args) {
+    root.iconActions = root.iconActions.concat([args])
+    if (!iconSetProc.running) root.nextIconAction()
+  }
+
+  function nextIconAction() {
+    if (root.iconActions.length === 0) return
+    var args = root.iconActions[0]
+    root.iconActions = root.iconActions.slice(1)
+    iconSetProc.command = ["bash", root.iconHelper].concat(args)
+    iconSetProc.running = true
+  }
+
+  function chooseIcon(key, file) {
+    root.runIconAction(["choose", String(key), String(file)])
+  }
+
+  function resetIcon(key) {
+    root.runIconAction(["reset", String(key)])
+  }
+
+  function importIcon(key) {
+    if (iconImportProc.running) return
+    iconImportProc.command = ["env", "DOCK_ICON_TITLE=" + strings.t("icon.chooserTitle"), "DOCK_ICON_FILTER=" + strings.t("icon.chooserFilter"),
+      "bash", root.iconHelper, "import", String(key)]
+    iconImportProc.running = true
+  }
+
+  Process {
+    id: iconSetProc
+    onExited: {
+      userIconsView.reload()
+      Qt.callLater(root.nextIconAction)
+    }
+  }
+
+  Process {
+    id: iconImportProc
+    onExited: function(exitCode) {
+      userIconsView.reload()
+      // 2 is a chooser closed without a choice, which needs no word.
+      if (exitCode !== 0 && exitCode !== 2)
+        Util.execDetached("omarchy-notification-send " + Util.shellQuote(strings.t("icon.failedTitle")) + " " + Util.shellQuote(strings.t("icon.failedBody")))
+    }
+  }
+
   function iconFor(item) {
+    var own = item ? root.userIcons[String(item.key)] : ""
+    if (own) return "file://" + root.userIconDir + "/icons/" + own
     var fixed = item ? root.fixedIcons[String(item.key)] : ""
     if (!fixed) return root.ownIconFor(item)
     if (fixed.indexOf("system:") === 0) return "file://" + root.systemIconDir + "/" + fixed.slice(7)

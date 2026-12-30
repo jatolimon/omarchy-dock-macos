@@ -1,0 +1,11 @@
+{
+  "icon.change": "Change Icon",
+  "icon.searching": "Looking for icons…",
+  "icon.none": "No alternatives found",
+  "icon.import": "Import an Image…",
+  "icon.reset": "Use the Original",
+  "icon.chooserTitle": "Choose an icon",
+  "icon.chooserFilter": "Images",
+  "icon.failedTitle": "Dock",
+  "icon.failedBody": "That image could not be used as an icon"
+}
